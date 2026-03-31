@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #0a0a0c;
+  --foreground: #f2f2f7;
+  --primary: #5e5ce6;
+  --secondary: #2c2c2e;
+  --border: #38383a;
+  --card: #1c1c1e;
+  --accent: #64d2ff;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+}
+
+/* Glassmorphism utility */
+.glass {
+  background: rgba(44, 44, 46, 0.4);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Premium gradient for header */
+.gradient-header {
+  background: linear-gradient(90deg, #5e5ce6 0%, #64d2ff 100%);
+}

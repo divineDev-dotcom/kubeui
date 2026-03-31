@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Testing
+coverage/
+
+# Next.js
+.next/
+out/
+
+# Production
+build/
+dist/
+
+# Misc
+.DS_Store
+*.pem
+
+# Environment
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Kubeconfig (Local development)
+kubeconfig.yaml
+# agents
+.agents/
+
+# files
+ANTIGRAVITY_PROJECT.md
+AGENT_TEAM.md
+PRODUCT_REQUIREMENTS.md
