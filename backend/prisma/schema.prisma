@@ -1,0 +1,152 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Workspace {
+  id        String   @id @default(uuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+
+  users         User[]
+  clusters      Cluster[]
+  repos         Repository[]
+  dashboards    Dashboard[]
+  auditLogs     AuditLog[]
+  sessions      AISession[]
+  refreshTokens RefreshToken[]
+}
+
+model User {
+  id                  String   @id @default(uuid())
+  username            String   @unique
+  passwordHash        String
+  displayName         String?
+  role                String   @default("Member")
+  workspaceId         String
+  forcePasswordChange Boolean  @default(false)
+  createdAt           DateTime @default(now())
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id])
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  token       String   @unique @db.Text
+  userId      String
+  workspaceId String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([userId])
+  @@index([workspaceId])
+}
+
+model Cluster {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  name           String
+  context        String
+  health         String?
+  status         String?
+  version        String?
+  nodeCount      Int      @default(0)
+  namespaceCount Int      @default(0)
+  lastChecked    DateTime @default(now())
+  prometheusUrl  String?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId])
+}
+
+model Repository {
+  id             String   @id @default(uuid())
+  workspaceId    String
+  name           String
+  url            String
+  provider       String   // github, gitlab
+  branch         String
+  manifestPath   String?
+  encryptedToken String?  @db.Text
+  createdAt      DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  workspaceId  String
+  userId       String
+  username     String
+  action       String
+  resourceType String
+  resourceName String?
+  namespace    String?
+  clusterId    String?
+  status       String
+  details      String?  @db.Text
+  timestamp    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId])
+  @@index([clusterId])
+  @@index([userId])
+}
+
+model Dashboard {
+  id          String   @id @default(uuid())
+  workspaceId String
+  name        String
+  config      Json
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([workspaceId, id])
+}
+
+model Setting {
+  key         String   @id
+  value       String   @db.Text
+  isEncrypted Boolean  @default(false)
+  workspaceId String?
+  updatedAt   DateTime @updatedAt
+
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId])
+}
+
+model AISession {
+  id          String   @id @default(uuid())
+  workspaceId String
+  userId      String
+  clusterId   String
+  history     Json     // Chat history
+  updatedAt   DateTime @updatedAt
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  user        User      @relation(fields: [userId], references: [id])
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([clusterId])
+}

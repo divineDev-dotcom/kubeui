@@ -1,11 +1,12 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { ApiResponse, KubernetesResource } from '@kubeui/shared';
 import { QuickCache } from '../../services/k8s/cache.js';
+import { authorize } from '../../middleware/security.middleware.js';
 
 const cache = new QuickCache<KubernetesResource[]>();
 
 const deploymentRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => {
-  fastify.get('/api/clusters/:id/deployments', async (request, reply): Promise<ApiResponse<KubernetesResource[]>> => {
+  fastify.get('/api/clusters/:id/deployments', { preHandler: [authorize('read', 'deployment')] }, async (request, reply): Promise<ApiResponse<KubernetesResource[]>> => {
     const { id } = request.params as { id: string };
     const { namespace, labelSelector, limit, continue: cont } = request.query as any;
 

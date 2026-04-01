@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: kubeui_test
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Use Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm install
+
+    - name: Prisma Generate
+      run: |
+        cd backend
+        npx prisma generate
+
+    - name: Lint
+      run: npm run lint
+
+    - name: Build Backend
+      run: |
+        cd backend
+        npm run build
+
+    - name: Run Backend Tests
+      run: |
+        cd backend
+        npm test
+      env:
+        DATABASE_URL: postgresql://postgres:password@localhost:5432/kubeui_test?schema=public
+        REDIS_URL: redis://localhost:6379
+        MASTER_ENCRYPTION_KEY: 12345678901234567890123456789012
+        JWT_SECRET: secretsecretsecretsecretsecretsecret
+        JWT_REFRESH_SECRET: refreshrefreshrefreshrefreshrefresh

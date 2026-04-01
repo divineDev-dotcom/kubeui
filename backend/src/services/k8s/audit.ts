@@ -1,59 +1,59 @@
-import pino from 'pino';
-import path from 'path';
-import { AuditEntry } from '@kubeui/shared';
-import { v4 as uuidv4 } from 'uuid';
+import { AuditEntry, SecurityResource } from '@kubeui/shared';
+import { PrismaService } from '../prisma.service.js';
 
-class AuditLogger {
-  private logger: pino.Logger;
+export class AuditService {
+  private static prisma = PrismaService.getInstance();
 
-  constructor() {
-    const logPath = path.join(process.cwd(), 'storage', 'audit.log');
-    this.logger = pino(
-      {
-        level: 'info',
-        base: undefined,
-      },
-      pino.destination(logPath)
-    );
-  }
-
-  public log(entry: Omit<AuditEntry, 'id' | 'timestamp' | 'userId'>) {
-    const fullEntry: AuditEntry = {
-      ...entry,
-      id: uuidv4(),
-      timestamp: new Date().toISOString(),
-      userId: 'system', // TODO: In Phase 4, use actual user ID from auth info
-    };
-    this.logger.info(fullEntry);
-  }
-
-  public logApply(clusterId: string, kind: string, name: string, namespace: string | undefined, success: boolean, details?: string) {
-    this.log({
-      action: 'apply',
-      resource: {
-        kind,
-        name,
-        namespace,
-        clusterId,
-      },
-      status: success ? 'success' : 'failure',
-      details,
+  /**
+   * Logs a security or operational event to the database.
+   */
+  static async log(params: {
+    workspaceId: string;
+    userId: string;
+    username: string;
+    action: string;
+    resourceType: SecurityResource;
+    resourceName?: string;
+    namespace?: string;
+    clusterId?: string;
+    status: 'success' | 'failure';
+    details?: string;
+  }) {
+    await this.prisma.auditLog.create({
+      data: {
+        workspaceId: params.workspaceId,
+        userId: params.userId,
+        username: params.username,
+        action: params.action,
+        resourceType: params.resourceType,
+        resourceName: params.resourceName,
+        namespace: params.namespace,
+        clusterId: params.clusterId,
+        status: params.status,
+        details: params.details,
+      }
     });
+    
+    // Also log to console for visibility
+    const color = params.status === 'success' ? '\x1b[32m' : '\x1b[31m';
+    console.log(`[AUDIT][${params.workspaceId}] ${color}${params.status.toUpperCase()}\x1b[0m ${params.username} -> ${params.action} on ${params.resourceType}/${params.resourceName || '*'}`);
   }
 
-  public logDryRun(clusterId: string, kind: string, name: string, namespace: string | undefined, success: boolean, details?: string) {
-    this.log({
-      action: 'dry-run',
-      resource: {
-        kind,
-        name,
-        namespace,
-        clusterId,
-      },
-      status: success ? 'success' : 'failure',
-      details,
+  /**
+   * Retrieves audit logs for a specific workspace with pagination.
+   */
+  static async getLogs(workspaceId: string, limit = 100): Promise<AuditEntry[]> {
+    const logs = await this.prisma.auditLog.findMany({
+      where: { workspaceId },
+      orderBy: { timestamp: 'desc' },
+      take: limit,
     });
+
+    return logs.map(l => ({
+        ...l,
+        timestamp: l.timestamp.toISOString(),
+        resourceType: l.resourceType as SecurityResource,
+        status: l.status as 'success' | 'failure'
+    } as AuditEntry));
   }
 }
-
-export const auditLogger = new AuditLogger();

@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+echo "🛡️ Running pre-commit security checks..."
+
+# 1. Lint checks
+npm run lint
+
+# 2. Prisma schema validation
+cd backend
+npx prisma validate
+
+echo "✅ All checks passed. Proceeding with commit."

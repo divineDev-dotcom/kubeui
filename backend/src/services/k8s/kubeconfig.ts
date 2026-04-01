@@ -1,41 +1,41 @@
 import * as k8s from '@kubernetes/client-node';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { encrypt, decrypt } from './encryption.js';
+import { Crypto } from '../../utils/crypto.js';
+import { config } from '../../config/index.js';
 
 const KUBECONFIG_DIR = path.join(process.cwd(), 'storage', 'kubeconfigs');
 
+/**
+ * Production-ready KubeConfig Manager for Phase 8.
+ * Uses unified Crypto utility with AES-256-GCM.
+ */
 export class KubeConfigManager {
+  private static getMasterKey(): string {
+    return (config as any).MASTER_ENCRYPTION_KEY;
+  }
+
   public static async saveKubeConfig(clusterId: string, content: string): Promise<void> {
     await fs.mkdir(KUBECONFIG_DIR, { recursive: true });
     
-    // Encrypt the content
-    const { encrypted, iv, authTag } = encrypt(content);
+    // Encrypt the content using standardized bundle format
+    const bundle = Crypto.encrypt(content, this.getMasterKey());
     
-    // Store encrypted data
+    // Store as single encrypted file
     const dataPath = path.join(KUBECONFIG_DIR, `${clusterId}.enc`);
-    await fs.writeFile(dataPath, encrypted);
-    
-    // Store metadata separately
-    const metaPath = path.join(KUBECONFIG_DIR, `${clusterId}.meta`);
-    await fs.writeFile(metaPath, JSON.stringify({ iv, authTag }));
+    await fs.writeFile(dataPath, bundle);
   }
 
   public static async deleteKubeConfig(clusterId: string): Promise<void> {
     const dataPath = path.join(KUBECONFIG_DIR, `${clusterId}.enc`);
-    const metaPath = path.join(KUBECONFIG_DIR, `${clusterId}.meta`);
     await fs.unlink(dataPath).catch(() => {});
-    await fs.unlink(metaPath).catch(() => {});
   }
 
   public static async loadKubeConfig(clusterId: string): Promise<k8s.KubeConfig> {
     const dataPath = path.join(KUBECONFIG_DIR, `${clusterId}.enc`);
-    const metaPath = path.join(KUBECONFIG_DIR, `${clusterId}.meta`);
+    const bundle = await fs.readFile(dataPath, 'utf-8');
     
-    const encrypted = await fs.readFile(dataPath, 'utf-8');
-    const { iv, authTag } = JSON.parse(await fs.readFile(metaPath, 'utf-8'));
-    
-    const decrypted = decrypt(encrypted, iv, authTag);
+    const decrypted = Crypto.decrypt(bundle, this.getMasterKey());
     
     const kc = new k8s.KubeConfig();
     kc.loadFromString(decrypted);

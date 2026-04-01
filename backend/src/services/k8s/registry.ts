@@ -1,64 +1,83 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Cluster } from '@kubeui/shared';
 import { KubeConfigManager } from './kubeconfig.js';
 import * as k8s from '@kubernetes/client-node';
-
-const STORAGE_DIR = path.join(process.cwd(), 'storage');
-const CLUSTERS_FILE = path.join(STORAGE_DIR, 'clusters.json');
+import { PrismaService } from '../prisma.service.js';
 
 export class ClusterRegistry {
   private static instance: ClusterRegistry;
-  private clusters: Map<string, Cluster> = new Map();
+  private prisma = PrismaService.getInstance();
 
   private constructor() {}
 
   public static async getInstance(): Promise<ClusterRegistry> {
     if (!ClusterRegistry.instance) {
       ClusterRegistry.instance = new ClusterRegistry();
-      await ClusterRegistry.instance.load();
     }
     return ClusterRegistry.instance;
   }
 
-  private async load(): Promise<void> {
-    try {
-      await fs.mkdir(STORAGE_DIR, { recursive: true });
-      const data = await fs.readFile(CLUSTERS_FILE, 'utf-8');
-      const list: Cluster[] = JSON.parse(data);
-      list.forEach(c => this.clusters.set(c.id, c));
-    } catch (error) {
-      this.clusters = new Map();
-    }
+  /**
+   * Lists all clusters within a specific workspace.
+   */
+  public async list(workspaceId: string): Promise<Cluster[]> {
+    const list = await this.prisma.cluster.findMany({
+      where: { workspaceId }
+    });
+    return list as unknown as Cluster[];
   }
 
-  private async save(): Promise<void> {
-    const list = Array.from(this.clusters.values());
-    await fs.writeFile(CLUSTERS_FILE, JSON.stringify(list, null, 2));
-  }
-
-  public async list(): Promise<Cluster[]> {
-    return Array.from(this.clusters.values());
-  }
-
+  /**
+   * Retrieves a specific cluster by ID.
+   */
   public async get(id: string): Promise<Cluster | undefined> {
-    return this.clusters.get(id);
+    const cluster = await this.prisma.cluster.findUnique({
+      where: { id }
+    });
+    return (cluster as unknown as Cluster) || undefined;
   }
 
-  public async add(cluster: Cluster): Promise<void> {
-    this.clusters.set(cluster.id, cluster);
-    await this.save();
+  /**
+   * Adds a new cluster to the registry and workspace.
+   */
+  public async add(cluster: Cluster, workspaceId: string): Promise<void> {
+    if (!cluster.workspaceId || cluster.workspaceId !== workspaceId) {
+        throw new Error('Workspace mismatch or invalid workspaceId on cluster registration');
+    }
+
+    await this.prisma.cluster.upsert({
+      where: { id: cluster.id },
+      update: {
+        name: cluster.name,
+        context: cluster.context,
+        prometheusUrl: cluster.prometheusUrl,
+      },
+      create: {
+        id: cluster.id,
+        workspaceId: cluster.workspaceId,
+        name: cluster.name,
+        context: cluster.context,
+        prometheusUrl: cluster.prometheusUrl,
+      }
+    });
+
     // Trigger health check in background
     this.refreshHealth(cluster.id).catch(console.error);
   }
 
-  public async remove(id: string): Promise<void> {
-    this.clusters.delete(id);
-    await this.save();
+  /**
+   * Removes a cluster from the registry.
+   */
+  public async remove(id: string, workspaceId: string): Promise<void> {
+    await this.prisma.cluster.delete({
+      where: { id, workspaceId }
+    });
   }
 
+  /**
+   * Performs a health check and updates cluster metadata in the database.
+   */
   public async refreshHealth(id: string): Promise<void> {
-    const cluster = this.clusters.get(id);
+    const cluster = await this.get(id);
     if (!cluster) return;
 
     try {
@@ -67,24 +86,33 @@ export class ClusterRegistry {
       const coreApi = kc.makeApiClient(k8s.CoreV1Api);
       const versionApi = kc.makeApiClient(k8s.VersionApi);
 
-      // 1.x logic: Results are the objects themselves
       const [versionResult, nodesResult, nsResult] = await Promise.all([
         versionApi.getCode(),
         coreApi.listNode(),
         coreApi.listNamespace(),
       ]);
 
-      cluster.status = 'active';
-      cluster.version = (versionResult as any).gitVersion;
-      cluster.nodeCount = (nodesResult as any).items?.length || 0;
-      cluster.namespaceCount = (nsResult as any).items?.length || 0;
-      cluster.lastChecked = new Date().toISOString();
+      await this.prisma.cluster.update({
+        where: { id },
+        data: {
+          status: 'active',
+          health: 'healthy',
+          version: (versionResult as any).gitVersion,
+          nodeCount: (nodesResult as any).items?.length || 0,
+          namespaceCount: (nsResult as any).items?.length || 0,
+          lastChecked: new Date()
+        }
+      });
 
     } catch (error) {
-      cluster.status = 'error';
+      await this.prisma.cluster.update({
+        where: { id },
+        data: {
+            status: 'error',
+            health: 'unhealthy',
+            lastChecked: new Date()
+        }
+      });
     }
-
-    this.clusters.set(id, cluster);
-    await this.save();
   }
 }

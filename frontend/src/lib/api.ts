@@ -13,7 +13,12 @@ export async function apiFetch<T>(
         'Content-Type': 'application/json',
         ...options.headers,
       },
+      credentials: 'include', // Support HttpOnly Refresh Cookies
     });
+
+    if (response.status === 401 && !endpoint.includes('/api/auth/')) {
+      window.location.href = '/login';
+    }
 
     if (!response.ok) {
       const errorData = await response.json();

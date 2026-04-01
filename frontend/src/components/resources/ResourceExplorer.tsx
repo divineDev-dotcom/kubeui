@@ -162,6 +162,7 @@ export default function ResourceExplorer({ clusterId }: ResourceExplorerProps) {
           <ResourceTable 
             resources={filteredResources}
             kind={kind}
+            clusterId={clusterId!}
             onAction={handleAction}
           />
           
